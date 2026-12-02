@@ -23,7 +23,9 @@ python3 -m http.server 8765 --directory public
 
 Then open <http://localhost:8765>. The first crawl downloads all ~950 HTML files
 (about 30 s); later runs only re-download files whose listing timestamp changed.
-`--offline` rebuilds from the cache without touching the network.
+`--offline` rebuilds from the cache without touching the network. `--source-dir DIR`
+reads a local copy of the `/specs/` directory instead, e.g. on the openid.net host (see
+[Deploying on openid.net](#deploying-on-openidnet)).
 
 ## How the data is derived
 
@@ -240,11 +242,14 @@ Check that WordPress deployments and backup restores leave the directory in plac
 **Either way:**
 
 1. Run the crawler daily from cron, as a user that can write only to the dashboard's
-   files. With the `Alias` setup, `cd /srv/openid-specs-dashboard && python3 crawler/build_data.py`
+   files and read `/specs/`. On the openid.net host it can read the directory from disk
+   instead of over HTTPS:
+   `cd /srv/openid-specs-dashboard && python3 crawler/build_data.py --source-dir <web root>/specs`
    updates `public/data/specs.json` and the sitemap. With the `.htaccess` setup, add
    `--out <web root>/developers/specs/data/specs.json` and
    `--sitemap <web root>/developers/specs/sitemap-specs.xml`. Files are replaced whole,
-   so a request never reads a half-written one.
+   so a request never reads a half-written one. See below for how the two ways of reading
+   `/specs/` compare.
 2. Set the WordPress page back to draft rather than deleting it, so the change can be undone.
 3. Purge `/developers/specs/*` from the CDN after switching; it caches pages for an hour.
 4. If the sitemap is served from the dashboard's directory, add
@@ -257,6 +262,33 @@ Check that WordPress deployments and backup restores leave the directory in plac
    curl -sI https://openid.net/developers/specs/ | grep -i -E 'content-security|cache-control'
    curl -s https://openid.net/developers/specs/data/specs.json | head -c 200
    ```
+
+### Reading `/specs/` from disk
+
+`--source-dir` builds the same data as the HTTPS crawl, from the files themselves:
+
+- The listing comes from the directory: regular files only, without hidden files or
+  subdirectories, with the modification time in local time to the minute, as Apache's
+  index shows it. Run cron in the web server's time zone, or dates near midnight shift.
+- Symlinks are followed, as Apache follows them, but only to files inside the directory.
+  Anything else is skipped with a warning.
+- Documents are read in place, so nothing is downloaded or cached. The same checks
+  apply: filename allowlist, 16 MB per document, and the comparison with the last good
+  build in `.cache/specs/.last-good.json`.
+- `.htaccess` rules in `/specs/` are not seen. The dashboard reads redirect stubs from
+  the documents, so they are unaffected.
+
+GitHub Actions keeps crawling over HTTPS, so GitHub Pages stays up to date. Before
+switching, compare the two on the host; only `generated` should differ:
+
+```bash
+python3 crawler/build_data.py --out /tmp/https.json --report /tmp/https.md --sitemap /tmp/https.xml
+python3 crawler/build_data.py --source-dir <web root>/specs --out /tmp/disk.json --report /tmp/disk.md --sitemap /tmp/disk.xml
+python3 -c 'import json,sys; a,b=(json.load(open(p)) for p in sys.argv[1:]); a.pop("generated"); b.pop("generated"); print("same" if a == b else "different")' /tmp/https.json /tmp/disk.json
+```
+
+A copy of the cached HTTPS crawl laid out as a directory, with the listing's
+modification times, gave identical `specs.json`, report and sitemap.
 
 ## Tests
 
