@@ -232,6 +232,53 @@ class CrawlLimits(unittest.TestCase):
             b.check_complete(renamed, last)
 
 
+class SourceDir(unittest.TestCase):
+    def make(self, d, name, text="x", mtime=1735725600):
+        path = os.path.join(d, name)
+        with open(path, "w") as f:
+            f.write(text)
+        os.utime(path, (mtime, mtime))
+        return path
+
+    def test_listing_matches_the_web_index(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.make(d, "a-1_0-01.html")
+            self.make(d, ".htaccess")
+            self.make(d, "x y.html")
+            os.mkdir(os.path.join(d, "archive"))
+            listing = b.list_source(d)
+            self.assertEqual(sorted(listing), ["a-1_0-01.html"])
+            expected = b.dt.datetime.fromtimestamp(1735725600).strftime("%Y-%m-%dT%H:%M")
+            self.assertEqual(listing["a-1_0-01.html"]["modified"], expected)
+
+    def test_links_are_followed_only_inside_the_directory(self):
+        with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as outside:
+            self.make(d, "a-1_0-final.html", mtime=1700000000)
+            os.symlink("a-1_0-final.html", os.path.join(d, "a-1_0.html"))
+            os.mkdir(os.path.join(d, "archive"))
+            self.make(os.path.join(d, "archive"), "old.html")
+            os.symlink("archive/old.html", os.path.join(d, "old-1_0.html"))
+            os.symlink(self.make(outside, "secret.html"), os.path.join(d, "out-1_0.html"))
+            os.symlink("/etc", os.path.join(d, "etc-1_0.html"))
+            os.symlink("missing.html", os.path.join(d, "gone-1_0.html"))
+            listing = b.list_source(d)
+            self.assertEqual(sorted(listing), ["a-1_0-final.html", "a-1_0.html", "old-1_0.html"])
+            self.assertEqual(listing["a-1_0.html"]["modified"], listing["a-1_0-final.html"]["modified"])
+            self.assertEqual(b.source_path(d, "a-1_0.html"), os.path.join(os.path.realpath(d), "a-1_0-final.html"))
+            self.assertIsNone(b.source_path(d, "out-1_0.html"))
+            for bad in ["../x.html", "a/b.html", ""]:
+                with self.assertRaises(ValueError):
+                    b.source_path(d, bad)
+
+    def test_oversized_documents_count_as_failures(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.make(d, "a-1_0-01.html")
+            self.make(d, "a-1_0-02.html", "y" * 20)
+            with mock.patch.object(b, "MAX_DOC_BYTES", 10):
+                stats, bad = b.check_source(["a-1_0-01.html", "a-1_0-02.html"], d)
+            self.assertEqual((stats["fetched"], stats["failed"], bad), (1, 1, {"a-1_0-02.html"}))
+
+
 class SafeCacheWrites(unittest.TestCase):
     def test_write_replaces_symlink_instead_of_following_it(self):
         with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as outside:

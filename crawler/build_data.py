@@ -6,6 +6,7 @@ openid.net host without a virtualenv.
 
     python3 crawler/build_data.py                 # fetch + build
     python3 crawler/build_data.py --offline       # rebuild from cache only
+    python3 crawler/build_data.py --source-dir /path/to/specs   # read a local copy
 
 Every metadata field (title, date, authors, working group) is read from the
 document itself. The filename is used only to identify the spec and the
@@ -107,6 +108,46 @@ def parse_listing(text):
             print("  ! skipping unexpected filename %r" % name, file=sys.stderr)
             continue
         files[name] = {"modified": modified.replace(" ", "T"), "size": size}
+        if len(files) > MAX_LISTING_ENTRIES:
+            raise FetchError("listing has more than %d entries" % MAX_LISTING_ENTRIES)
+    return files
+
+
+def source_path(source_dir, name):
+    """Path of a listed file in a local copy of /specs/, or None if it is not a regular
+    file there. Symlinks are followed, as the web server does, but only to files inside
+    the directory, so a link cannot pull in anything else on the host."""
+    if not safe_name(name):
+        raise ValueError("unsafe filename %r" % name)
+    root = os.path.realpath(source_dir)
+    real = os.path.realpath(os.path.join(root, name))
+    if real == root or os.path.commonpath([root, real]) != root or not os.path.isfile(real):
+        return None
+    return real
+
+
+def list_source(source_dir):
+    """Same as parse_listing(), for a local copy of /specs/ (e.g. on the openid.net host).
+
+    The web server's index shows the modification time in the server's local time, to the
+    minute, so this does too; run it with the web server's time zone."""
+    root = os.path.realpath(source_dir)
+    files = {}
+    for name in sorted(os.listdir(root)):
+        if name.startswith("."):  # hidden from the web server's index too
+            continue
+        if not safe_name(name):
+            print("  ! skipping unexpected filename %r" % name, file=sys.stderr)
+            continue
+        path = source_path(root, name)
+        if path is None:
+            if os.path.islink(os.path.join(root, name)):
+                print("  ! skipping %r: link to something other than a file in the directory" % name,
+                      file=sys.stderr)
+            continue  # subdirectories are not part of the listing
+        st = os.stat(path)
+        files[name] = {"modified": dt.datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%dT%H:%M"),
+                       "size": str(st.st_size)}
         if len(files) > MAX_LISTING_ENTRIES:
             raise FetchError("listing has more than %d entries" % MAX_LISTING_ENTRIES)
     return files
@@ -612,6 +653,18 @@ def fetch_all(names, cache_dir, listing, workers=8, offline=False, budget=None):
     return {k: results.count(k) for k in ("fetched", "cached", "failed", "missing")}
 
 
+def check_source(names, source_dir):
+    """The local counterpart of fetch_all(): count the documents that can be read.
+    Returns the counts and the names that cannot."""
+    bad = set()
+    for name in names:
+        path = source_path(source_dir, name)
+        if path is None or os.path.getsize(path) > MAX_DOC_BYTES:
+            print("  ! %s: missing or larger than %d bytes" % (name, MAX_DOC_BYTES), file=sys.stderr)
+            bad.add(name)
+    return {"fetched": len(names) - len(bad), "cached": 0, "failed": len(bad), "missing": 0}, bad
+
+
 def check_fetch(stats):
     """Raise when too many downloads failed for the result to be trusted."""
     attempted = stats["fetched"] + stats["failed"]
@@ -684,7 +737,8 @@ def check_complete(specs, last_good):
     return now
 
 
-def build(listing, cache_dir, renamed_to=None):
+def build(listing, doc_path, renamed_to=None):
+    """doc_path(name) gives the local path of a listed file, or None."""
     stems = {}
     for name in listing:
         stem, _, ext = name.rpartition(".")
@@ -718,8 +772,8 @@ def build(listing, cache_dir, renamed_to=None):
                 specs[base].setdefault("extras", []).append(stem)
 
     def load(stem):
-        path = cache_path(cache_dir, stem + ".html")
-        if not os.path.exists(path):
+        path = doc_path(stem + ".html")
+        if not path or not os.path.exists(path):
             return {}
         return parse_document(read_cached(path))
 
@@ -1117,35 +1171,48 @@ def main():
     ap.add_argument("--cache", default=DEFAULT_CACHE)
     ap.add_argument("--out", default=DEFAULT_OUT)
     ap.add_argument("--offline", action="store_true", help="use cached listing and files only")
+    ap.add_argument("--source-dir", help="read a local copy of the /specs/ directory (e.g. on the "
+                    "openid.net host) instead of fetching it over HTTPS")
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--overrides", default=DEFAULT_OVERRIDES, help="curated corrections (JSON)")
     ap.add_argument("--report", default=DEFAULT_REPORT, help="where to write the source-fixes report")
     ap.add_argument("--sitemap", default=DEFAULT_SITEMAP, help="where to write the specs sitemap")
     args = ap.parse_args()
+    if args.source_dir and args.offline:
+        ap.error("--source-dir and --offline cannot be combined")
 
     os.makedirs(args.cache, exist_ok=True)
     cache_root = os.path.realpath(args.cache)
     listing_path = os.path.join(cache_root, ".listing.html")
     last_good_path = os.path.join(cache_root, ".last-good.json")
-    if args.offline:
-        text = read_cached(listing_path)
+    if args.source_dir:
+        listing = list_source(args.source_dir)
     else:
-        text = http_get(BASE_URL, max_bytes=MAX_LISTING_BYTES).decode("utf-8", "replace")
-        write_atomic(listing_path, text)
-    listing = parse_listing(text)
+        if args.offline:
+            text = read_cached(listing_path)
+        else:
+            text = http_get(BASE_URL, max_bytes=MAX_LISTING_BYTES).decode("utf-8", "replace")
+            write_atomic(listing_path, text)
+        listing = parse_listing(text)
     print("listing: %d files" % len(listing), file=sys.stderr)
 
     # Nothing below writes output until the crawl has passed these checks, so a broken
     # or tampered source fails the run and the last good deployment stays up.
     try:
         htmls = [n for n in listing if n.lower().endswith(".html")]
-        stats = fetch_all(htmls, args.cache, listing, args.workers, args.offline)
-        print("documents: %(fetched)d fetched, %(cached)d cached, %(failed)d failed, %(missing)d missing" % stats,
-              file=sys.stderr)
+        if args.source_dir:
+            stats, unreadable = check_source(htmls, args.source_dir)
+            print("documents: %(fetched)d read, %(failed)d unreadable" % stats, file=sys.stderr)
+            doc_path = lambda n: None if n in unreadable else source_path(args.source_dir, n)
+        else:
+            stats = fetch_all(htmls, args.cache, listing, args.workers, args.offline)
+            print("documents: %(fetched)d fetched, %(cached)d cached, %(failed)d failed, %(missing)d missing"
+                  % stats, file=sys.stderr)
+            doc_path = lambda n: cache_path(args.cache, n)
         check_fetch(stats)
 
         overrides = load_overrides(args.overrides)
-        specs = build(listing, args.cache, renames_from(overrides))
+        specs = build(listing, doc_path, renames_from(overrides))
         last_good = {}
         if os.path.exists(last_good_path):
             try:
