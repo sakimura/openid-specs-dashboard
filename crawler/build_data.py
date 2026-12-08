@@ -685,7 +685,7 @@ def sitemap_entries(specs, listing):
     directory listing date of that file: when its content last changed on the server."""
     out = []
     for s in specs:
-        if s.get("redirect") or s.get("moved_to"):
+        if s.get("redirect") or s.get("moved_to") or "obsolete" in s:
             continue
         if (s.get("status") == "draft" and not s.get("current_url")
                 and (s.get("updated") or "") < SITEMAP_ABANDONED_BEFORE):
@@ -1065,7 +1065,7 @@ def _inherit_workgroups(result):
                 break
 
 
-OVERRIDABLE = {"title", "workgroup", "status", "note", "moved_to", "source_repo"}
+OVERRIDABLE = {"title", "workgroup", "status", "note", "moved_to", "source_repo", "obsolete"}
 
 
 def clean_moved_to(v):
@@ -1091,6 +1091,25 @@ def clean_moved_to(v):
             if not isinstance(v["rfc_date"], str) or not re.fullmatch(r"\d{4}(-\d{2}(-\d{2})?)?", v["rfc_date"]):
                 raise ValueError("moved_to.rfc_date must be YYYY, YYYY-MM or YYYY-MM-DD")
             out["rfc_date"] = v["rfc_date"]
+    if v.get("note"):
+        out["note"] = str(v["note"])
+    return out
+
+
+def clean_obsolete(v):
+    """Validate an `obsolete` override, for a spec openid.net has no redirect page for.
+
+    true, or {"by": "openid-authentication-2_0", "note": "..."}: both optional; `by` is
+    the key of the spec that replaced it."""
+    if v is True:
+        return {}
+    if not isinstance(v, dict):
+        raise ValueError("obsolete must be true or {\"by\": ..., \"note\": ...}")
+    out = {}
+    if v.get("by") is not None:
+        if not isinstance(v["by"], str) or not safe_name(v["by"]):
+            raise ValueError("obsolete.by must be a spec key")
+        out["by"] = v["by"]
     if v.get("note"):
         out["note"] = str(v["note"])
     return out
@@ -1143,9 +1162,9 @@ def apply_overrides(specs, overrides):
             if field not in OVERRIDABLE:
                 print("  ! %s: field %r cannot be overridden" % (key, field), file=sys.stderr)
                 continue
-            if field == "moved_to":
+            if field in ("moved_to", "obsolete"):
                 try:
-                    value = clean_moved_to(value)
+                    value = (clean_moved_to if field == "moved_to" else clean_obsolete)(value)
                 except ValueError as err:
                     print("  ! %s: %s" % (key, err), file=sys.stderr)
                     continue

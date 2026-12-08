@@ -357,6 +357,23 @@ class Sitemap(unittest.TestCase):
         self.assertIsNone(root[1].find(ns + "lastmod"))
 
 
+class Obsolete(unittest.TestCase):
+    def test_values(self):
+        self.assertEqual(b.clean_obsolete(True), {})
+        self.assertEqual(b.clean_obsolete({"by": "openid-authentication-2_0", "note": "n", "url": "x"}),
+                         {"by": "openid-authentication-2_0", "note": "n"})
+        for bad in ("yes", 1, None, {"by": "../x"}, {"by": 3}):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                b.clean_obsolete(bad)
+
+    def test_curated_and_left_out_of_the_sitemap(self):
+        rev = {"file": "x-1_0", "kind": "draft"}
+        spec = {"key": "x-1_0", "status": "draft", "current_url": "x-1_0", "updated": "2006-01-01", "revisions": [rev]}
+        b.apply_overrides([spec], {"x-1_0": {"obsolete": True}})
+        self.assertEqual((spec["obsolete"], spec["curated"]), ({}, ["obsolete"]))
+        self.assertEqual(b.sitemap_entries([spec], {}), [])
+
+
 class SourceRepo(unittest.TestCase):
     def test_names_are_kept(self):
         v = {"repo": "fapi", "path": "FAPI_1.0/openid-financial-api-part-1-1_0.md", "url": "https://evil.example"}

@@ -1,5 +1,5 @@
 {
-  "_comment": "Curated corrections for facts a document does not state, or states wrongly. Keys are spec keys (filename stem without revision suffix), current or former. Allowed fields: title, workgroup, status (final|implementers|draft), note, renamed_to (merge a spec renamed without a redirect stub into its successor), source_repo (where the working drafts are: {repo (under github.com/openid), path}; not a correction, so not listed as curated), moved_to (work continued at another body: {body, via (Internet-Draft name), rfc (number), rfc_title, rfc_date (YYYY-MM), note}). Remove an entry once the source is fixed and republished; reports/source-fixes.md lists what still needs fixing.",
+  "_comment": "Curated corrections for facts a document does not state, or states wrongly. Keys are spec keys (filename stem without revision suffix), current or former. Allowed fields: title, workgroup, status (final|implementers|draft), note, renamed_to (merge a spec renamed without a redirect stub into its successor), source_repo (where the working drafts are: {repo (under github.com/openid), path}; not a correction, so not listed as curated), obsolete (true, or {by (successor key), note}; for a spec with no redirect page on openid.net), moved_to (work continued at another body: {body, via (Internet-Draft name), rfc (number), rfc_title, rfc_date (YYYY-MM), note}). Remove an entry once the source is fixed and republished; reports/source-fixes.md lists what still needs fixing.",
   "fapi-2_0-baseline": {
     "note": "FAPI 2.0 Baseline Profile 00, 01 and ID1 state workgroup \"connect\" — a template error. FAPI 2.0 was developed in the FAPI WG."
   },
@@ -252,6 +252,16 @@
     "source_repo": {
       "repo": "fapi",
       "path": "FAPI_1.0/openid-financial-api-part-2-1_0.md"
+    }
+  },
+  "openid-authentication-1_1": {
+    "obsolete": {
+      "by": "openid-authentication-2_0"
+    }
+  },
+  "yadis-v1.0": {
+    "obsolete": {
+      "by": "openid-authentication-2_0"
     }
   }
 }
