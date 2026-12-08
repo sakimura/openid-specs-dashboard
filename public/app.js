@@ -107,6 +107,11 @@
     const n = new Set(revisions.filter((r) => r.kind === "draft" && /^\d{1,3}$/.test(r.number || "")).map((r) => Number(r.number)));
     return n.size > 0 && n.size < Math.max(...n) + 1;
   }
+  // Marked obsolete in the overrides, for specs openid.net has no redirect page for.
+  function cleanObsolete(v) {
+    if (v === true) return { by: null, note: null };
+    return isObj(v) ? { by: okFile(v.by) ? v.by : null, note: str(v.note) } : null;
+  }
   const rfcUrl = (n) => "https://www.rfc-editor.org/rfc/rfc" + n;
   const draftUrl = (name) => "https://datatracker.ietf.org/doc/" + encodeURIComponent(name) + "/";
   function cleanSpec(s) {
@@ -132,6 +137,7 @@
       redirect: r ? { reason: String(r.reason || "Obsolete Specification"), message: str(r.message),
         target: okFile(r.target) ? r.target : null, target_key: okFile(r.target_key) ? r.target_key : null } : null,
       moved_to: cleanMovedTo(s.moved_to),
+      obsolete: cleanObsolete(s.obsolete),
       source_repo: cleanSourceRepo(s.source_repo),
       note: str(s.note), curated: list(s.curated).length ? list(s.curated).map(String) : null,
     };
@@ -148,7 +154,7 @@
       const milestone = rev(s, s.milestone);
       const latest = rev(s, s.latest);
       // Obsolete (redirect page on openid.net) or continued elsewhere: hidden by default.
-      const superseded = !!s.redirect || !!s.moved_to;
+      const superseded = !!s.redirect || !!s.moved_to || !!s.obsolete;
       const wg = s.workgroup || NOT_STATED;
       const displayKind = milestone ? milestone.kind : "draft";
       const hay = [s.title, s.key, wg, ...(s.former_names || []).flatMap((f) => [f.key, f.title]), ...(s.revisions.flatMap((r) => r.authors.map((a) => a.name)))].join(" ").toLowerCase();
@@ -361,6 +367,7 @@
   function flags(s) {
     const f = [];
     if (s.redirect) f.push(`<span class="badge renamed">${esc(s.redirect.reason.replace(/ ?Specification ?/, "")) || "Obsolete"}</span>`);
+    else if (s.obsolete) f.push(`<span class="badge renamed">Obsolete</span>`);
     if (s.issues && s.issues.some((i) => i.severity === "error")) f.push(`<span class="flag flag-issue" title="The published document has a metadata error; see details">Metadata error in source</span>`);
     if (s.newerDraft) f.push(`<span class="flag" title="A draft has been published after the latest approved document. The dashboard cannot tell whether it is errata, a revision or the next approval step.">Drafts after ${esc(approvedShort(s.milestoneRev))}</span>`);
     return f.length ? `<div class="flags">${f.join("")}</div>` : "";
@@ -450,6 +457,7 @@
     const allAuthors = (m || l || { authors: [] }).authors;
     const revs = s.revisions.slice().reverse();
     const target = s.redirect && s.redirect.target_key ? SPECS.find((x) => x.key === s.redirect.target_key) : null;
+    const successor = !s.redirect && s.obsolete && s.obsolete.by ? SPECS.find((x) => x.key === s.obsolete.by) : null;
     const LIMIT = 15;
     const revItem = (r, i) => {
       const isMs = r.kind !== "draft";
@@ -468,6 +476,8 @@
       <div class="d-badges">${statusBadge(s)}${flags(s).replace(/<\/?div[^>]*>/g, "")}</div>
       ${s.redirect ? `<div class="callout"><span class="callout-label">${esc(s.redirect.reason)}:</span> ${esc((s.redirect.message || "").replace(s.redirect.reason, "").replace(/Your browser should load[^.]*\.\s*/, "").trim())}
         ${target ? ` <button class="linkbtn" data-goto="${esc(target.key)}">Open ${esc(target.title)} →</button>` : ""}</div>` : ""}
+      ${s.obsolete && !s.redirect ? `<div class="callout"><span class="callout-label">Obsolete:</span> Marked obsolete by OIDF staff.${s.obsolete.note ? " " + esc(s.obsolete.note) : ""}
+        ${successor ? ` <button class="linkbtn" data-goto="${esc(successor.key)}">Open ${esc(successor.title)} →</button>` : ""}</div>` : ""}
       ${s.moved_to ? `<div class="callout"><span class="callout-label">Moved to ${esc(s.moved_to.body)}:</span> ${movedText(s.moved_to)}</div>` : ""}
       <dl class="d-grid">
         <dt>Filename stem</dt><dd class="mono">${esc(s.key)}</dd>
@@ -567,7 +577,7 @@
     const moved = (s) => s.moved_to && !s.milestoneRev ? s.moved_to : null;
     const lines = [cols.join(",")].concat(filtered().map((s) => [
       s.title, s.key, s.wg,
-      s.moved_to ? "Moved to " + s.moved_to.body : s.status_label + (s.counts.errata && s.milestoneRev ? " (errata " + s.milestoneRev.number + ")" : ""),
+      s.moved_to ? "Moved to " + s.moved_to.body : s.obsolete && !s.redirect ? "Obsolete" : s.status_label + (s.counts.errata && s.milestoneRev ? " (errata " + s.milestoneRev.number + ")" : ""),
       moved(s) ? (moved(s).rfc ? "RFC " + moved(s).rfc : "") : s.milestoneRev && s.milestoneRev.file,
       moved(s) ? moved(s).rfc_date : s.milestoneRev && (s.milestoneRev.date || s.milestoneRev.listed),
       s.latestRev && s.latestRev.file, s.latestRev && (s.latestRev.date || s.latestRev.listed),

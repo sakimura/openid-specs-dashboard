@@ -136,3 +136,11 @@ test("draftGap reports only numbers skipped from -00", () => {
   assert.equal(app.draftGap(drafts("2017-05-31")), false);
   assert.equal(app.draftGap([{ kind: "implementers", number: "2" }]), false);
 });
+
+test("obsolete specs are hidden with the other superseded ones", () => {
+  const prep = (obsolete) => app.prepare(app.validate(data(spec({ obsolete }))))[0];
+  assert.deepEqual([prep(true).obsolete, prep(true).superseded], [{ by: null, note: null }, true]);
+  assert.deepEqual(prep({ by: "openid-authentication-2_0", note: "n", url: "x" }).obsolete, { by: "openid-authentication-2_0", note: "n" });
+  assert.equal(prep({ by: "../x" }).obsolete.by, null);
+  for (const v of [undefined, false, "yes", 1]) assert.deepEqual([prep(v).obsolete, prep(v).superseded], [null, false], String(v));
+});
