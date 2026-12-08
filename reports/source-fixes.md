@@ -1,6 +1,6 @@
 # Spec source metadata to fix
 
-Generated 2026-11-26 by `crawler/build_data.py` from https://openid.net/specs/. Regenerated on every crawl; an entry disappears once a corrected revision is published.
+Generated 2026-12-08 by `crawler/build_data.py` from https://openid.net/specs/. Regenerated on every crawl; an entry disappears once a corrected revision is published.
 
 Until a fix is published, the dashboard uses `crawler/overrides.json`. Specs with an override are marked **(overridden)** below.
 
@@ -65,7 +65,7 @@ The same WG is spelled differently in the `workgroup` header field across specs 
 | WG | Spelling in document | Used by |
 |---|---|---|
 | AB/Connect | `OpenID Connect Working Group` | `openid-connect-native-sso-1_0-ID2`, `openid-connect-rp-metadata-choices-1_0-final`, `openid-connect-token-hash-algorithms-1_0-00`, `openid-federation-1_0-final`, `openid-federation-1_1-final`, `openid-federation-connect-1_1-final`, `openid-federation-entity-collection-1_0-02`, `openid-federation-extended-listing-1_0-ID1`, `openid-federation-wallet-1_0-06` |
-| AB/Connect | `OpenID Connect` | `openid-4-verifiable-presentations-over-ble-1_0-00`, `openid-connect-enterprise-extensions-1_0-01`, `openid-connect-key-binding-1_0-ID1`, `openid-connect-self-issued-v2-1_0-ID1`, `openid-connect-userinfo-vc-1_0-00`, `openid-provider-commands-1_0-02` |
+| AB/Connect | `OpenID Connect` | `openid-4-verifiable-presentations-over-ble-1_0-00`, `openid-connect-enterprise-extensions-1_0-01`, `openid-connect-key-binding-1_0-ID1`, `openid-connect-self-issued-v2-1_0-ID1`, `openid-connect-userinfo-vc-1_0-00`, `openid-federation-well-known-binding-1_0-00`, `openid-provider-commands-1_0-02` |
 | AB/Connect | `connect` | `openid-connect-claims-aggregation-1_0-04` |
 | AB/Connect | `Connect` | `openid-connect-ephemeral-subject-identifier-1_0-final` |
 | Digital Credentials Protocols | `OpenID Digital Credentials Protocols` | `openid-4-verifiable-credential-issuance-1_0-final`, `openid-4-verifiable-presentations-1_0-final` |
@@ -111,7 +111,7 @@ Last revised before 2021. Listed for completeness; fix only if the spec is repub
 | OpenID Attribute Exchange 1.0<br>`openid-attribute-exchange-1_0` | [`openid-attribute-exchange-1_0`](https://openid.net/specs/openid-attribute-exchange-1_0.html) | (none) | ? | No workgroup in the document header, IANA Change Controller, or WG list address. |
 | Attribute Properties for OpenID Attribute Exchange<br>`openid-attribute-properties-list-1_0` | [`openid-attribute-properties-list-1_0-01`](https://openid.net/specs/openid-attribute-properties-list-1_0-01.html) | (none) | ? | No workgroup in the document header, IANA Change Controller, or WG list address. |
 | OpenID Attribute Types<br>`openid-attribute-types-1_0` | [`openid-attribute-types-1_0-02`](https://openid.net/specs/openid-attribute-types-1_0-02.html) | (none) | ? | No workgroup in the document header, IANA Change Controller, or WG list address. |
-| OpenID Authentication 1.1<br>`openid-authentication-1_1` | [`openid-authentication-1_1`](https://openid.net/specs/openid-authentication-1_1.html) | (none) | ? | No workgroup in the document header, IANA Change Controller, or WG list address. |
+| OpenID Authentication 1.1<br>`openid-authentication-1_1` **(overridden)** | [`openid-authentication-1_1`](https://openid.net/specs/openid-authentication-1_1.html) | (none) | ? | No workgroup in the document header, IANA Change Controller, or WG list address. |
 | OpenID Authentication 2.0<br>`openid-authentication-2_0` | [`openid-authentication-2_0`](https://openid.net/specs/openid-authentication-2_0.html) | (none) | ? | No workgroup in the document header, IANA Change Controller, or WG list address. |
 | OpenID Authentication 2.0 - Pre<br>`openid-authentication-2_0-pre11` | [`openid-authentication-2_0-pre11`](https://openid.net/specs/openid-authentication-2_0-pre11.html) | (none) | ? | No workgroup in the document header, IANA Change Controller, or WG list address. |
 | OpenID Authentication Security Profiles<br>`openid-authentication-security-profiles` | [`openid-authentication-security-profiles-01`](https://openid.net/specs/openid-authentication-security-profiles-01.html) | (none) | ? | No workgroup in the document header, IANA Change Controller, or WG list address. |
@@ -137,4 +137,4 @@ Last revised before 2021. Listed for completeness; fix only if the spec is repub
 | OpenID Simple Registration Extension 1.0<br>`openid-simple-registration-extension-1_0` | [`openid-simple-registration-extension-1_0`](https://openid.net/specs/openid-simple-registration-extension-1_0.html) | (none) | ? | No workgroup in the document header, IANA Change Controller, or WG list address. |
 | OpenID Simple Registration Extension 1.1<br>`openid-simple-registration-extension-1_1` | [`openid-simple-registration-extension-1_1-01`](https://openid.net/specs/openid-simple-registration-extension-1_1-01.html) | (none) | ? | No workgroup in the document header, IANA Change Controller, or WG list address. |
 | OpenYOLO for Android<br>`openyolo-android` | [`openyolo-android-ID1`](https://openid.net/specs/openyolo-android-ID1.html) | (none) | ? | No workgroup in the document header, IANA Change Controller, or WG list address. |
-| Yadis Specification Version 1.0<br>`yadis-v1.0` | [`yadis-v1.0`](https://openid.net/specs/yadis-v1.0.html) | (none) | ? | No workgroup in the document header, IANA Change Controller, or WG list address. |
+| Yadis Specification Version 1.0<br>`yadis-v1.0` **(overridden)** | [`yadis-v1.0`](https://openid.net/specs/yadis-v1.0.html) | (none) | ? | No workgroup in the document header, IANA Change Controller, or WG list address. |
