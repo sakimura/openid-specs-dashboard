@@ -411,5 +411,101 @@ class CuratedWorkgroupIssue(unittest.TestCase):
         self.assertNotIn("AB/Connect", issue["detail"])
 
 
+class Abstracts(unittest.TestCase):
+    V3 = ('<h1 id="title">X</h1>\n<section id="section-abstract">\n<h2 id="abstract"><a href="#abstract" class="selfRef">'
+          'Abstract</a></h2>\n<p id="section-abstract-1">This specification defines X on top of OAuth 2.0 '
+          '<span>[<a href="#RFC6749">RFC6749</a>]</span>.<a href="#section-abstract-1" class="pilcrow">¶</a></p>\n'
+          '</section>\n<section id="status"><p>Status of this memo: not the abstract.</p></section>')
+    V2 = ('<h1 id="rfc.abstract"><a href="#rfc.abstract">Abstract</a></h1><p>OpenID X is a profile of Y. '
+          'It does Z.</p><h1 id="rfc.toc">Table of Contents</h1><p>1. Introduction</p>')
+    V1 = ('<h3>Abstract</h3>\n\n<p>\n\tJSON Web Key (JWK) is a JSON data\n\tstructure.\n</p>\n'
+          '<h3>Requirements Language</h3>\n<p>The key words "MUST" ...</p>')
+
+    def test_formats(self):
+        self.assertEqual(b.parse_abstract(self.V3), "This specification defines X on top of OAuth 2.0 [RFC6749].")
+        self.assertEqual(b.parse_abstract(self.V2), "OpenID X is a profile of Y. It does Z.")
+        self.assertEqual(b.parse_abstract(self.V1), "JSON Web Key (JWK) is a JSON data structure.")
+
+    def test_none_without_an_abstract(self):
+        self.assertIsNone(b.parse_abstract("<h1>X</h1><p>Introduction text that is long enough.</p>"))
+        # An abstract holding only the RFC 2119 boilerplate is no abstract.
+        self.assertIsNone(b.parse_abstract('<h3>Abstract</h3><p>The key words "MUST", "MUST NOT" are to be '
+                                           'interpreted as described in RFC 2119.</p><h3>1. Intro</h3>'))
+
+    def test_shorten_keeps_whole_sentences(self):
+        text = "First sentence is here. " + "Second one is rather long. " * 20
+        self.assertEqual(b.shorten(text, target=40), "First sentence is here.")
+        self.assertEqual(b.shorten(text, target=60), "First sentence is here. Second one is rather long.")
+        self.assertEqual(b.shorten("x" * 50 + " " + "y" * 700), "x" * 50 + "…")
+        self.assertLessEqual(len(b.shorten("word " * 400)), b.MAX_DESCRIPTION)
+
+    def test_shared_context_sentences_are_dropped(self):
+        ctx = "OpenID Connect 1.0 is a simple identity layer on top of the OAuth 2.0 protocol."
+        specs = [{"key": "k%d" % i, "revisions": [],
+                  "_abstract": ("k%d-final" % i, "%s This specification defines feature %d." % (ctx, i))}
+                 for i in range(3)]
+        specs.append({"key": "only-ctx", "revisions": [], "_abstract": ("only-ctx-01", ctx)})
+        specs.append({"key": "list", "revisions": [], "_abstract": ("list-01", "It defines:")})
+        b.describe_from_abstracts(specs)
+        self.assertEqual(specs[0]["description"],
+                         {"text": "This specification defines feature 0.", "source": "abstract", "file": "k0-final"})
+        # Nothing of its own left: keep the context rather than show nothing.
+        self.assertEqual(specs[3]["description"]["text"], ctx)
+        self.assertNotIn("description", specs[4])
+        self.assertNotIn("_abstract", specs[0])
+
+
+class Descriptions(unittest.TestCase):
+    def specs(self):
+        return [{"key": "caep-1_0", "former_names": [{"key": "caep-spec-1_0"}],
+                 "description": {"text": "From abstract.", "source": "abstract", "file": "caep-1_0-final"}},
+                {"key": "x-1_0"}]
+
+    def test_curated_replaces_abstract_and_current_key_wins(self):
+        specs = self.specs()
+        b.apply_descriptions(specs, {"caep-1_0": "Current.", "caep-spec-1_0": "Former."})
+        self.assertEqual(specs[0]["description"], {"text": "Current.", "source": "curated"})
+        specs = self.specs()
+        b.apply_descriptions(specs, {"caep-spec-1_0": "Former."})
+        self.assertEqual(specs[0]["description"]["text"], "Former.")
+
+    def test_bad_values_are_skipped(self):
+        specs = self.specs()
+        with mock.patch("sys.stderr"):
+            b.apply_descriptions(specs, {"x-1_0": {"text": "no"}, "caep-1_0": "  ", "nope-1_0": "Unknown spec."})
+        self.assertNotIn("description", specs[1])
+        self.assertEqual(specs[0]["description"]["source"], "abstract")
+        self.assertEqual(b.clean_description("a\nb\x00 c"), "a b c")
+        with self.assertRaises(ValueError):
+            b.clean_description("x" * (b.MAX_DESCRIPTION + 1))
+
+
+class ImportDescriptions(unittest.TestCase):
+    PAGE = (
+        '<ul><li><a href="https://openid.net/specs/openid-connect-core-1_0.html">OpenID Connect Core</a>'
+        '<span> &#8211; Defines the core OpenID Connect functionality</span></li>'
+        '<li><a href="https://openid.net/specs/openid-federation-1_0-final.html">Federation</a> – '
+        'defines federations [ RFC6749 ] – Most recent Implementer’s Draft</li>'
+        '<li><a href="https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html">CIBA</a> '
+        '(replacing OpenID Connect Backchannel Authentication) –CIBA is a flow.</li>'
+        '<li><a href="https://openid.net/specs/openid-authentication-2_0.html">OpenID Authentication 2.0</a> (txt)</li>'
+        '<li><a href="https://openid.net/specs/specs-1.1.bml">Old</a></li>'
+        '<li><a href="https://example.com/specs/x-1_0.html">Elsewhere</a> – Not ours</li></ul>')
+
+    def test_parse_page(self):
+        import import_descriptions as imp
+        got = imp.parse_page(self.PAGE)
+        self.assertEqual([g[:3] for g in got[:3]], [
+            ("openid-connect-core-1_0", "openid-connect-core-1_0.html", "Defines the core OpenID Connect functionality"),
+            ("openid-federation-1_0", "openid-federation-1_0-final.html", "Defines federations [RFC6749]"),
+            ("openid-client-initiated-backchannel-authentication-core-1_0",
+             "openid-client-initiated-backchannel-authentication-core-1_0.html", "CIBA is a flow."),
+        ])
+        self.assertEqual(got[3][2], None)
+        self.assertIn("no description", got[3][3])
+        self.assertIn("not a spec format", got[4][3])
+        self.assertEqual(len(got), 5)
+
+
 if __name__ == "__main__":
     unittest.main()

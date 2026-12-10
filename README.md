@@ -9,6 +9,7 @@ Two parts, no build step:
 | Path | What it is |
 |---|---|
 | `crawler/build_data.py` | Crawls the specs directory, reads each HTML file, writes `public/data/specs.json`. Python 3.9+, standard library only. |
+| `crawler/descriptions.json` | One-line spec descriptions, maintained by hand (see [Descriptions](#descriptions)). |
 | `public/` | Static site (`index.html`, `app.js`, `styles.css`) that renders the JSON. Host it anywhere. |
 
 ## Run locally
@@ -86,6 +87,32 @@ another body, e.g. `{"body": "IETF", "via": "draft-ietf-oauth-json-web-token", "
 default, show a "Moved to IETF" badge with the RFC link, and are left out of the sitemap. Keys can be a current or former name. Overridden fields are listed in
 the detail panel so it is always clear what came from the document and what did not;
 `source_repo` is a pointer rather than a correction, so it is not listed there.
+
+### Descriptions
+
+Each spec shows a short description under its name and identifier in the table, and
+above the filename stem in the detail panel. It is also searched and exported to CSV
+(with a `description_source` column). There are two sources:
+
+- **Curated:** `crawler/descriptions.json`, spec key (current or former name) → plain
+  text. It was imported from the one-line descriptions on
+  <https://openid.net/developers/specs/> with
+
+  ```bash
+  python3 crawler/import_descriptions.py
+  ```
+
+  which adds entries for specs not yet in the file (`--update` also replaces changed ones)
+  and lists the page items it could not use. The dashboard is meant to replace that page,
+  so from then on the JSON file is the place to edit. An entry for a spec's current key
+  wins over one for a former name; values must be at most 600 characters.
+- **Abstract:** every other spec gets the Abstract of the document its title comes from
+  (latest approved, else latest revision; failing that, the newest revision that has an
+  Abstract). Sentences that appear in the Abstracts of three or more specs, such as
+  "OpenID Connect 1.0 is a simple identity layer on top of the OAuth 2.0 protocol.", are
+  dropped as context, as are sentences ending in a colon that introduce a list. Whole
+  sentences are kept up to about 320 characters. The detail panel says which revision's
+  Abstract it came from. To replace one, add an entry to `descriptions.json`.
 
 ## Source fixes report
 

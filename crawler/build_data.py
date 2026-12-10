@@ -30,6 +30,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_CACHE = os.path.join(ROOT, ".cache", "specs")
 DEFAULT_OUT = os.path.join(ROOT, "public", "data", "specs.json")
 DEFAULT_OVERRIDES = os.path.join(ROOT, "crawler", "overrides.json")
+DEFAULT_DESCRIPTIONS = os.path.join(ROOT, "crawler", "descriptions.json")
 DEFAULT_REPORT = os.path.join(ROOT, "reports", "source-fixes.md")
 DEFAULT_SITEMAP = os.path.join(ROOT, "public", "sitemap-specs.xml")
 # Drafts abandoned before this date, never approved and never given a stable URL, are
@@ -315,12 +316,77 @@ def parse_document(raw):
         if m:
             out["title"] = text_of(m.group(1))
 
+    out["abstract"] = parse_abstract(t)
+
     if out["workgroup"]:
         out["workgroup_from"] = "header"
     else:
         out["workgroup"] = _workgroup_from_text(t)
         if out["workgroup"]:
             out["workgroup_from"] = "mailing-list" if "@" in out["workgroup"] else "change-controller"
+    return out
+
+
+# The Abstract heading as xml2rfc v3 (<section id="abstract">), v2 (id="rfc.abstract")
+# and v1 (<h3>Abstract</h3>) write it; the abstract is the first paragraph after it.
+ABSTRACT_START = re.compile(
+    r'<section id="(?:section-)?abstract"|id="rfc\.abstract"|'
+    r'<h[1-4][^>]*>\s*(?:<a[^>]*>\s*)?Abstract\s*(?:</a>\s*)?</h[1-4]>', re.I)
+ABSTRACT_PARA = re.compile(r"<p\b[^>]*>(.*?)</p>", re.S | re.I)
+SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z(\"“])")
+MAX_DESCRIPTION = 600      # characters; longer descriptions are cut at a sentence end
+ABSTRACT_TARGET = 320      # an abstract-based description takes whole sentences up to about this length
+
+
+RFC2119_BOILERPLATE = re.compile(r'The key words "MUST"', re.I)
+MAX_ABSTRACT = 3000
+
+
+def _tidy(text):
+    """Plain text of an abstract paragraph: no xml2rfc pilcrows, citations as [RFC6749]."""
+    text = text.replace("¶", " ")
+    text = re.sub(r"\[\s+", "[", text)
+    text = re.sub(r"\s+\]", "]", text)
+    text = re.sub(r"\(\s+", "(", text)
+    text = re.sub(r"\s+([.,;:)])", r"\1", text)
+    return WS.sub(" ", text).strip()
+
+
+def parse_abstract(t):
+    """The document's Abstract as plain text (paragraphs joined), or None."""
+    m = ABSTRACT_START.search(t)
+    if not m:
+        return None
+    window = t[m.end():m.end() + 20000]
+    # Stop at the next heading after the Abstract's own, so the body is never taken for it.
+    heads = list(re.finditer(r"<h[1-4][\s>]", window, re.I))
+    for h in heads:
+        if re.search(r"<p\b", window[:h.start()], re.I):
+            window = window[:h.start()]
+            break
+    window = re.split(r"</section>", window, maxsplit=1, flags=re.I)[0]
+    paras = []
+    for para in ABSTRACT_PARA.findall(window):
+        text = _tidy(text_of(para))
+        if len(text) >= 20 and not RFC2119_BOILERPLATE.search(text):
+            paras.append(text)
+    return " ".join(paras)[:MAX_ABSTRACT] or None
+
+
+def sentences(text):
+    return [s for s in SENTENCE_END.split(text.strip()) if s]
+
+
+def shorten(text, target=ABSTRACT_TARGET, limit=MAX_DESCRIPTION):
+    """Whole sentences up to about `target` characters (always at least one), never over
+    `limit`. A sentence over the limit is cut at a word and ends with an ellipsis."""
+    out = ""
+    for s in sentences(text):
+        if out and len(out) + 1 + len(s) > target:
+            break
+        out = (out + " " + s).strip()
+    if len(out) > limit:
+        out = out[:limit - 1].rsplit(" ", 1)[0].rstrip(",;: ") + "…"
     return out
 
 
@@ -836,9 +902,45 @@ def build(listing, doc_path, renamed_to=None):
                 key=lambda f: min((r["date"] or r["listed"] or "" for r in loaded[f["key"]][1]), default=""))
         result.append(entry)
 
+    for e in result:
+        for r in e["revisions"]:
+            r.pop("abstract", None)
+    describe_from_abstracts(result)
     _resolve_redirects(result)
     _inherit_workgroups(result)
     return result
+
+
+SHARED_SENTENCE_SPECS = 3   # a sentence in this many specs' abstracts is boilerplate
+
+
+def _sentence_key(s):
+    return re.sub(r"[^a-z0-9]+", " ", s.lower()).strip()
+
+
+def describe_from_abstracts(result):
+    """Give each spec a description from its document's Abstract.
+
+    Many abstracts open with the same context ("OpenID Connect 1.0 is a simple identity
+    layer on top of the OAuth 2.0 protocol. ..."), which says nothing about the spec.
+    Sentences found in the abstracts of SHARED_SENTENCE_SPECS or more specs are dropped,
+    unless nothing would be left. descriptions.json replaces these where it has an entry."""
+    seen = {}
+    for e in result:
+        if e.get("_abstract"):
+            for s in {_sentence_key(x) for x in sentences(e["_abstract"][1])}:
+                seen[s] = seen.get(s, 0) + 1
+    for e in result:
+        found = e.pop("_abstract", None)
+        if not found:
+            continue
+        file, text = found
+        # A sentence that introduces a list ("... it defines:") means nothing without it.
+        whole = [s for s in sentences(text) if not s.endswith(":")]
+        own = [s for s in whole if seen.get(_sentence_key(s), 0) < SHARED_SENTENCE_SPECS]
+        desc = shorten(" ".join(own or whole))
+        if desc:
+            e["description"] = {"text": desc, "source": "abstract", "file": file}
 
 
 # Filled in by _rename_parents: former key -> how the rename was established.
@@ -939,6 +1041,7 @@ def _revision(r, meta, listing):
         "workgroup_from": meta.get("workgroup_from"),
         "doc_status": meta.get("doc_status"),
         "formats": r["formats"],
+        "abstract": meta.get("abstract"),  # used for the spec's description, then dropped
     }
 
 
@@ -1027,6 +1130,12 @@ def _summarize(key, revs, spec, alias_meta):
         entry["current_url"] = None
     if spec.get("extras"):
         entry["extras"] = sorted(spec["extras"])
+    # The abstract of the document the title comes from; else of the newest revision
+    # that has one (some errata sets and Finals were published without an Abstract).
+    for r in ([title_src] if title_src else []) + list(reversed(revs)):
+        if r.get("abstract"):
+            entry["_abstract"] = (r["file"], r["abstract"])
+            break
     return entry
 
 
@@ -1185,6 +1294,43 @@ def apply_overrides(specs, overrides):
     return applied
 
 
+def clean_description(v):
+    """A curated description: one line of plain text, at most MAX_DESCRIPTION characters."""
+    if not isinstance(v, str):
+        raise ValueError("a description must be a string")
+    v = WS.sub(" ", re.sub(r"[\x00-\x1f\x7f]", " ", v)).strip()
+    if not v:
+        raise ValueError("a description must not be empty")
+    if len(v) > MAX_DESCRIPTION:
+        raise ValueError("a description must be at most %d characters" % MAX_DESCRIPTION)
+    return v
+
+
+def apply_descriptions(specs, descriptions):
+    """Replace abstract-based descriptions with the curated ones from descriptions.json.
+    Keys may be a current or former name; an entry for the current key wins."""
+    by_key = {}
+    for e in specs:
+        for f in e.get("former_names", []):
+            by_key[f["key"]] = e
+    for e in specs:
+        by_key[e["key"]] = e
+    applied = {}
+    for key, value in sorted(descriptions.items(), key=lambda kv: kv[0] in by_key and by_key[kv[0]]["key"] == kv[0]):
+        e = by_key.get(key)
+        if e is None:
+            print("  ! description for unknown spec %r" % key, file=sys.stderr)
+            continue
+        try:
+            text = clean_description(value)
+        except ValueError as err:
+            print("  ! %s: %s" % (key, err), file=sys.stderr)
+            continue
+        e["description"] = {"text": text, "source": "curated"}
+        applied[e["key"]] = key
+    return applied
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--cache", default=DEFAULT_CACHE)
@@ -1194,6 +1340,7 @@ def main():
                     "openid.net host) instead of fetching it over HTTPS")
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--overrides", default=DEFAULT_OVERRIDES, help="curated corrections (JSON)")
+    ap.add_argument("--descriptions", default=DEFAULT_DESCRIPTIONS, help="curated spec descriptions (JSON)")
     ap.add_argument("--report", default=DEFAULT_REPORT, help="where to write the source-fixes report")
     ap.add_argument("--sitemap", default=DEFAULT_SITEMAP, help="where to write the specs sitemap")
     args = ap.parse_args()
@@ -1248,6 +1395,7 @@ def main():
     curated_wg = {k: v["workgroup"] for k, v in overrides.items() if isinstance(v, dict) and "workgroup" in v}
     issues = source_issues.find_issues(specs, curated_wg)
     overrides = apply_overrides(specs, overrides)
+    apply_descriptions(specs, load_overrides(args.descriptions))
     os.makedirs(os.path.dirname(args.report), exist_ok=True)
     write_atomic(args.report, source_issues.render_markdown(issues, generated[:10], overrides))
     print("wrote %d source issues -> %s" % (len(issues), args.report), file=sys.stderr)

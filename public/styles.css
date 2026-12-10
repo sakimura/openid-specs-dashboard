@@ -131,6 +131,9 @@ table.specs { width: 100%; border-collapse: collapse; }
 .specs tr.superseded td { color: var(--muted); }
 .spec-title { font-weight: 700; display: block; font-size: var(--fs-support); }
 .spec-key { color: var(--muted); }
+/* Two lines in the table; the detail panel shows it whole. */
+.spec-desc { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; color: var(--grey); font-size: var(--fs-caption); line-height: 1.4; margin-top: 4px; max-width: 46em; }
+.desc-src { display: block; color: var(--muted); font-size: var(--fs-caption); margin-top: 2px; }
 .formerly { display: block; color: var(--muted); font-size: var(--fs-caption); margin-top: 2px; }
 .td-wg { white-space: nowrap; color: var(--grey); }
 .inferred-mark { color: var(--orange-text); cursor: help; font-weight: 700; }
