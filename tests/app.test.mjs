@@ -144,3 +144,23 @@ test("obsolete specs are hidden with the other superseded ones", () => {
   assert.equal(prep({ by: "../x" }).obsolete.by, null);
   for (const v of [undefined, false, "yes", 1]) assert.deepEqual([prep(v).obsolete, prep(v).superseded], [null, false], String(v));
 });
+
+test("descriptions are plain text with a known source", () => {
+  const one = (description, extra = {}) => app.validate(data(spec({ description, ...extra }))).specs[0].description;
+  assert.deepEqual(one({ text: "Defines X.", source: "curated" }), { text: "Defines X.", source: "curated", file: null });
+  assert.deepEqual(one({ text: "From the abstract.", source: "abstract", file: "example-1_0-final" }),
+    { text: "From the abstract.", source: "abstract", file: "example-1_0-final" });
+  // A file that is not one of the spec's revisions is not linked.
+  assert.equal(one({ text: "T", source: "abstract", file: "../x" }).file, null);
+  for (const bad of ["text", { text: 1, source: "curated" }, { text: "T", source: "__proto__" }, { text: "  ", source: "curated" },
+    { text: "x".repeat(601), source: "curated" }, null]) {
+    assert.equal(one(bad), null, JSON.stringify(bad));
+  }
+  assert.equal(one({ text: "a\nb", source: "curated" }).text, "a b");
+});
+
+test("descriptions are searchable and exported as CSV text", () => {
+  const [s] = app.prepare(app.validate(data(spec({ description: { text: "Defines <b>Widgets</b>", source: "curated" } }))));
+  assert.ok(s.hay.includes("widgets"));
+  assert.equal(app.csvCell("=HYPERLINK(1)"), `"'=HYPERLINK(1)"`);
+});

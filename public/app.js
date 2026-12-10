@@ -112,6 +112,16 @@
     if (v === true) return { by: null, note: null };
     return isObj(v) ? { by: okFile(v.by) ? v.by : null, note: str(v.note) } : null;
   }
+  // A one-line description: curated (descriptions.json), or taken from the Abstract of the
+  // revision named in `file`. Plain text only; it is escaped wherever it is shown.
+  const DESCRIPTION_SOURCES = new Set(["curated", "abstract"]);
+  const MAX_DESCRIPTION = 600;
+  function cleanDescription(d, files) {
+    if (!isObj(d) || typeof d.text !== "string" || !DESCRIPTION_SOURCES.has(d.source)) return null;
+    const text = d.text.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, " ").trim();
+    if (!text || text.length > MAX_DESCRIPTION) return null;
+    return { text, source: d.source, file: d.source === "abstract" && files.has(d.file) ? d.file : null };
+  }
   const rfcUrl = (n) => "https://www.rfc-editor.org/rfc/rfc" + n;
   const draftUrl = (name) => "https://datatracker.ietf.org/doc/" + encodeURIComponent(name) + "/";
   function cleanSpec(s) {
@@ -124,7 +134,7 @@
       .map((f) => ({ key: f.key, title: str(f.title), how: String(f.how || "") }));
     const r = isObj(s.redirect) ? s.redirect : null;
     return {
-      key: s.key, title: str(s.title), status: s.status, status_label: String(s.status_label || ""),
+      key: s.key, title: str(s.title), description: cleanDescription(s.description, files), status: s.status, status_label: String(s.status_label || ""),
       in_progress: s.in_progress === true,
       workgroup: str(s.workgroup), workgroup_raw: str(s.workgroup_raw),
       workgroup_source: WG_SOURCES.has(s.workgroup_source) ? s.workgroup_source : null,
@@ -157,7 +167,7 @@
       const superseded = !!s.redirect || !!s.moved_to || !!s.obsolete;
       const wg = s.workgroup || NOT_STATED;
       const displayKind = milestone ? milestone.kind : "draft";
-      const hay = [s.title, s.key, wg, ...(s.former_names || []).flatMap((f) => [f.key, f.title]), ...(s.revisions.flatMap((r) => r.authors.map((a) => a.name)))].join(" ").toLowerCase();
+      const hay = [s.title, s.key, wg, s.description && s.description.text, ...(s.former_names || []).flatMap((f) => [f.key, f.title]), ...(s.revisions.flatMap((r) => r.authors.map((a) => a.name)))].join(" ").toLowerCase();
       // A draft dated after the latest approved document (Final, errata set or ID). What it is
       // heading toward (errata, a revision, the next ID) is not stated anywhere, so it isn't claimed.
       const newerDraft = s.in_progress && !!milestone;
@@ -411,7 +421,8 @@
       const latestDiff = s.latestRev && s.latestRev !== s.milestoneRev;
       return `<tr data-key="${esc(s.key)}" class="${s.superseded ? "superseded" : ""}" tabindex="0">
         <td data-label="Specification"><a class="spec-title" href="${href}" target="_blank" rel="noopener" data-stop>${esc(s.title || s.key)}</a>
-          <span class="spec-key mono">${esc(s.key)}</span>${formerLine(s)}</td>
+          <span class="spec-key mono">${esc(s.key)}</span>${formerLine(s)}${s.description
+            ? `<span class="spec-desc"${s.description.source === "abstract" ? ' title="From the document\'s Abstract"' : ""}>${esc(s.description.text)}</span>` : ""}</td>
         <td class="td-wg" data-label="Working group">${esc(s.wg)}${wgMark(s)}</td>
         <td data-label="Status">${statusBadge(s)}${track(s)}${flags(s)}</td>
         <td data-label="Latest approved">${s.moved_to && !s.milestoneRev ? rfcCell(s.moved_to) : revCell(s.milestoneRev)}</td>
@@ -448,6 +459,12 @@
         : esc(m.note || "Work continued outside the OpenID Foundation."));
     return out;
   }
+  // Where an abstract-based description comes from; curated ones need no note.
+  function descSource(s) {
+    if (s.description.source !== "abstract") return "";
+    const r = s.description.file ? rev(s, s.description.file) : null;
+    return `<span class="desc-src">From the Abstract${r ? ` of <a href="${specUrl(r.file)}" target="_blank" rel="noopener">${esc(r.label)}</a>` : ""}</span>`;
+  }
   function openDrawer(key, push = true) {
     const s = SPECS.find((x) => x.key === key);
     if (!s) return;
@@ -480,6 +497,7 @@
         ${successor ? ` <button class="linkbtn" data-goto="${esc(successor.key)}">Open ${esc(successor.title)} →</button>` : ""}</div>` : ""}
       ${s.moved_to ? `<div class="callout"><span class="callout-label">Moved to ${esc(s.moved_to.body)}:</span> ${movedText(s.moved_to)}</div>` : ""}
       <dl class="d-grid">
+        ${s.description ? `<dt>Description</dt><dd>${esc(s.description.text)}${descSource(s)}</dd>` : ""}
         <dt>Filename stem</dt><dd class="mono">${esc(s.key)}</dd>
         ${s.current_url ? `<dt>Canonical URL</dt><dd><a href="${specUrl(s.current_url)}" target="_blank" rel="noopener">${esc(specUrl(s.current_url))}</a></dd>` : ""}
         <dt>Latest approved</dt><dd>${m ? `<a href="${specUrl(m.file)}" target="_blank" rel="noopener">${esc(m.label)}</a> · ${fmtDate(m.date || m.listed)}`
@@ -572,11 +590,11 @@
   const csvFile = (lines) => "\ufeff" + lines.join("\n");
 
   function exportCsv() {
-    const cols = ["title", "key", "working_group", "status", "latest_approved", "latest_approved_date", "latest_revision", "latest_revision_date", "editors", "url"];
+    const cols = ["title", "key", "description", "description_source", "working_group", "status", "latest_approved", "latest_approved_date", "latest_revision", "latest_revision_date", "editors", "url"];
     const q = csvCell;
     const moved = (s) => s.moved_to && !s.milestoneRev ? s.moved_to : null;
     const lines = [cols.join(",")].concat(filtered().map((s) => [
-      s.title, s.key, s.wg,
+      s.title, s.key, s.description && s.description.text, s.description && s.description.source, s.wg,
       s.moved_to ? "Moved to " + s.moved_to.body : s.obsolete && !s.redirect ? "Obsolete" : s.status_label + (s.counts.errata && s.milestoneRev ? " (errata " + s.milestoneRev.number + ")" : ""),
       moved(s) ? (moved(s).rfc ? "RFC " + moved(s).rfc : "") : s.milestoneRev && s.milestoneRev.file,
       moved(s) ? moved(s).rfc_date : s.milestoneRev && (s.milestoneRev.date || s.milestoneRev.listed),
